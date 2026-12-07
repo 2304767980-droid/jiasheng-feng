@@ -1,35 +1,20 @@
-// input.h —— Android 触摸注入（uinput 虚拟设备，纯内核态触摸，游戏无法区分真手）
 #pragma once
 #include <cstdint>
-
-class InputInjector {
-public:
-    bool Init(int screenW, int screenH);
-    void Shutdown();
-    bool Ready() const { return fd_ >= 0; }
-
-    // 单指按下 / 移动 / 抬起（坐标是屏幕像素）
-    void Down(int x, int y);
-    void Move(int x, int y);
-    void Up();
-
-    // 一次完整点击：按下 -> 保持 holdMs -> 抬起
-    void Tap(int x, int y, int holdMs = 40);
-
-    // 拖拽：从 (x0,y0) 平滑移到 (x1,y1)，分 steps 步完成
-    void Swipe(int x0, int y0, int x1, int y1, int steps = 8, int stepDelayUs = 2500);
-
-    // 当前手指位置
-    int CurX() const { return curX_; }
-    int CurY() const { return curY_; }
-    bool IsDown() const { return down_; }
-
-private:
-    void Emit(int type, int code, int value);
-    void Sync();
-
-    int fd_ = -1;
-    int w_ = 0, h_ = 0;
-    int curX_ = 0, curY_ = 0;
-    bool down_ = false;
-};
+struct input_event { struct timeval time; uint16_t type; uint16_t code; int32_t value; };
+struct input_id { uint16_t bustype, vendor, product, version; };
+struct input_absinfo { int32_t value, minimum, maximum, fuzz, flat, resolution; };
+#define EV_SYN 0
+#define EV_KEY 1
+#define EV_ABS 3
+#define SYN_REPORT 0
+#define BTN_TOUCH 0x14a
+#define ABS_X 0
+#define ABS_Y 1
+#define ABS_PRESSURE 0x18
+#define ABS_MT_SLOT 0x2f
+#define ABS_MT_TOUCH_MAJOR 0x30
+#define ABS_MT_POSITION_X 0x35
+#define ABS_MT_POSITION_Y 0x36
+#define ABS_MT_TRACKING_ID 0x39
+#define ABS_MT_PRESSURE 0x3a
+#define BUS_VIRTUAL 0x06
