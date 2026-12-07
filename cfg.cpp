@@ -2,7 +2,8 @@
 // 格式：key=value，# 或 // 开头为注释
 // 支持 16 进制（0x 前缀）与 10 进制
 #include "cfg.h"
-#include "mem.h"
+#include <string>
+#include "rmem.h"
 #include <cctype>
 #include <cstring>
 #include <cstdlib>
@@ -166,101 +167,78 @@ inline bool ParseColor(const char* v, float out[4]) {
 
 }  // namespace
 
+
+// 单行解析：key=value 写入 g_off / g_cfg。文件与内存文本共用这一段。
+static bool ParseConfigLine(const char* rawLine) {
+    char buf[512];
+    const size_t len = strlen(rawLine);
+    if (len == 0 || len >= sizeof(buf)) return false;
+    memcpy(buf, rawLine, len + 1);
+
+    char* p = Trim(buf);
+    if (!*p || *p == '#' || (p[0] == '/' && p[1] == '/')) return false;
+
+    char* eq = strchr(p, '=');
+    if (!eq) return false;
+    *eq = 0;
+    char* key = Trim(p);
+    char* val = Trim(eq + 1);
+    if (!*key || !*val) return false;
+
+    for (const auto& f : kUInts)
+        if (strcmp(key, f.name) == 0) { g_off.*(f.p) = static_cast<uintptr_t>(strtoull(val, nullptr, 0)); return true; }
+
+    for (const auto& f : kInts)
+        if (strcmp(key, f.name) == 0) { g_off.*(f.p) = static_cast<int>(strtol(val, nullptr, 0)); return true; }
+
+    for (const auto& f : kCfgInts)
+        if (strcmp(key, f.name) == 0) { g_cfg.*(f.p) = static_cast<int>(strtol(val, nullptr, 0)); return true; }
+
+    for (const auto& f : kBools)
+        if (strcmp(key, f.name) == 0) { g_cfg.*(f.p) = ParseBool(val); return true; }
+
+    for (const auto& f : kFloats)
+        if (strcmp(key, f.name) == 0) { g_cfg.*(f.p) = strtof(val, nullptr); return true; }
+
+    if (strcmp(key, "boxColor") == 0)     return ParseColor(val, g_cfg.boxColor);
+    if (strcmp(key, "skelColor") == 0)    return ParseColor(val, g_cfg.skelColor);
+    if (strcmp(key, "textColor") == 0)    return ParseColor(val, g_cfg.textColor);
+    if (strcmp(key, "lineColor") == 0)    return ParseColor(val, g_cfg.lineColor);
+    if (strcmp(key, "weaponColor") == 0)  return ParseColor(val, g_cfg.weaponColor);
+    if (strcmp(key, "weaponHiColor") == 0) return ParseColor(val, g_cfg.weaponHiColor);
+
+    if (strcmp(key, "highlightWeapon") == 0) {
+        strncpy(g_cfg.highlightWeapon, val, sizeof(g_cfg.highlightWeapon) - 1);
+        g_cfg.highlightWeapon[sizeof(g_cfg.highlightWeapon) - 1] = 0;
+        return true;
+    }
+    return false;
+}
+
+void ParseConfigText(const char* text) {
+    if (!text) return;
+    int applied = 0;
+    std::string all(text);
+    size_t pos = 0;
+    while (pos <= all.size()) {
+        size_t nl = all.find('\n', pos);
+        if (nl == std::string::npos) nl = all.size();
+        const std::string line = all.substr(pos, nl - pos);
+        if (ParseConfigLine(line.c_str())) ++applied;
+        if (nl == all.size()) break;
+        pos = nl + 1;
+    }
+    LOGI("config from memory: %d keys", applied);
+}
+
 void LoadConfigFile(const char* path) {
     FILE* fp = fopen(path, "r");
-    if (!fp) {
-        // 文件不存在时用内置默认值，不报错
-        return;
-    }
+    if (!fp) return;   // 文件不存在时保留内置默认值
 
     char line[512];
     int applied = 0;
     while (fgets(line, sizeof(line), fp)) {
-        char* p = Trim(line);
-        if (!*p || *p == '#' || (p[0] == '/' && p[1] == '/')) continue;
-
-        char* eq = strchr(p, '=');
-        if (!eq) continue;
-        *eq = 0;
-        char* key = Trim(p);
-        char* val = Trim(eq + 1);
-        if (!*key || !*val) continue;
-
-        bool hit = false;
-
-        for (const auto& f : kUInts) {
-            if (strcmp(key, f.name) == 0) {
-                g_off.*(f.p) = static_cast<uintptr_t>(strtoull(val, nullptr, 0));
-                hit = true;
-                break;
-            }
-        }
-        if (!hit) {
-            for (const auto& f : kInts) {
-                if (strcmp(key, f.name) == 0) {
-                    g_off.*(f.p) = static_cast<int>(strtol(val, nullptr, 0));
-                    hit = true;
-                    break;
-                }
-            }
-        }
-        if (!hit) {
-            for (const auto& f : kBools) {
-                if (strcmp(key, f.name) == 0) {
-                    g_cfg.*(f.p) = ParseBool(val);
-                    hit = true;
-                    break;
-                }
-            }
-        }
-        if (!hit) {
-            for (const auto& f : kCfgInts) {
-                if (strcmp(key, f.name) == 0) {
-                    g_cfg.*(f.p) = static_cast<int>(strtol(val, nullptr, 0));
-                    hit = true;
-                    break;
-                }
-            }
-        }
-        if (!hit) {
-            for (const auto& f : kFloats) {
-                if (strcmp(key, f.name) == 0) {
-                    g_cfg.*(f.p) = strtof(val, nullptr);
-                    hit = true;
-                    break;
-                }
-            }
-        }
-        if (!hit && strcmp(key, "boxColor") == 0) {
-            ParseColor(val, g_cfg.boxColor);
-            hit = true;
-        }
-        if (!hit && strcmp(key, "skelColor") == 0) {
-            ParseColor(val, g_cfg.skelColor);
-            hit = true;
-        }
-        if (!hit && strcmp(key, "textColor") == 0) {
-            ParseColor(val, g_cfg.textColor);
-            hit = true;
-        }
-        if (!hit && strcmp(key, "lineColor") == 0) {
-            ParseColor(val, g_cfg.lineColor);
-            hit = true;
-        }
-        if (!hit && strcmp(key, "weaponColor") == 0) {
-            ParseColor(val, g_cfg.weaponColor);
-            hit = true;
-        }
-        if (!hit && strcmp(key, "weaponHiColor") == 0) {
-            ParseColor(val, g_cfg.weaponHiColor);
-            hit = true;
-        }
-        if (!hit && strcmp(key, "highlightWeapon") == 0) {
-            strncpy(g_cfg.highlightWeapon, val, sizeof(g_cfg.highlightWeapon) - 1);
-            g_cfg.highlightWeapon[sizeof(g_cfg.highlightWeapon) - 1] = 0;
-            hit = true;
-        }
-        if (hit) ++applied;
+        if (ParseConfigLine(line)) ++applied;
     }
     fclose(fp);
     LOGI("config loaded: %d keys from %s", applied, path);
